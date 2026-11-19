@@ -43,6 +43,23 @@ export const bodegaService = {
     return response.data
   },
 
+  async registrarEntregaRequerimientos (payload) {
+    const response = await api.post('/bodega/requerimientos-proyecto/entrega', payload)
+    return response.data
+  },
+
+  async crearCasillaRequerimiento (payload) {
+    const response = await api.post('/bodega/requerimientos-proyecto/casillas', payload)
+    return response.data
+  },
+
+  async quitarCasillaRequerimiento (id, proyectoId = null) {
+    const response = await api.delete(`/bodega/requerimientos-proyecto/casillas/${id}`, {
+      params: proyectoId ? { proyecto_id: proyectoId } : {},
+    })
+    return response.data
+  },
+
   async registrarDevolucionUniforme (payload) {
     const response = await api.post('/bodega/devoluciones-uniforme', payload)
     return response.data
