@@ -47,22 +47,35 @@
       </v-btn>
     </div>
 
+    <v-tabs v-model="pestana" class="mb-4" color="primary">
+      <v-tab value="entregas">Entregas</v-tab>
+      <v-tab value="devoluciones">Devoluciones</v-tab>
+    </v-tabs>
+
     <v-text-field
       v-model="buscarEntrega"
       class="mb-4"
       clearable
       density="comfortable"
       hide-details
-      label="Buscar persona o número de boleta"
-      placeholder="Nombre o 000030"
+      :label="pestana === 'entregas' ? 'Buscar persona o número de boleta' : 'Buscar persona'"
+      :placeholder="pestana === 'entregas' ? 'Nombre o 000030' : 'Nombre de quien devolvió'"
       prepend-inner-icon="mdi-magnify"
       variant="outlined"
-      @click:clear="buscarEntrega = ''; cargar()"
-      @keyup.enter="cargar"
+      @click:clear="buscarEntrega = ''; buscarLista()"
+      @keyup.enter="buscarLista"
     />
 
-    <v-card elevation="2" rounded="xl">
-      <v-data-table :headers="headers" :items="items" :loading="loading" :items-per-page="20">
+    <v-card v-show="pestana === 'entregas'" elevation="2" rounded="xl">
+      <v-data-table-server
+        v-model:items-per-page="porPagina"
+        v-model:page="pagina"
+        :headers="headers"
+        :items="items"
+        :items-length="totalEntregas"
+        :loading="loading"
+        @update:options="onOpcionesEntregas"
+      >
         <template #item.fecha_entrega="{ item }">
           {{ formatDate(item.fecha_entrega) }}
         </template>
@@ -137,7 +150,35 @@
             Descuento creado
           </v-chip>
         </template>
-      </v-data-table>
+      </v-data-table-server>
+    </v-card>
+
+    <v-card v-show="pestana === 'devoluciones'" elevation="2" rounded="xl">
+      <v-data-table-server
+        v-model:items-per-page="porPaginaDev"
+        v-model:page="paginaDev"
+        :headers="headersDevolucion"
+        :items="devoluciones"
+        :items-length="totalDevoluciones"
+        :loading="loadingDevoluciones"
+        @update:options="onOpcionesDevoluciones"
+      >
+        <template #item.fecha="{ item }">
+          {{ formatDate(item.fecha) }}
+        </template>
+        <template #item.persona="{ item }">
+          {{ item.nombre_persona }}
+        </template>
+        <template #item.prendas="{ item }">
+          {{ resumenPrendas(item) }}
+        </template>
+        <template #item.acciones="{ item }">
+          <v-btn color="secondary" size="small" variant="tonal" @click="abrirBoletaDevolucionUniforme(item)">
+            <v-icon start>mdi-printer</v-icon>
+            Boleta
+          </v-btn>
+        </template>
+      </v-data-table-server>
     </v-card>
 
     <!-- ========== KIT ========== -->
@@ -175,7 +216,7 @@
             :loading="loadingPersonal"
             label="Usuario final (agente) *"
             no-data-text="No está de alta. Usa Aspirante para crear la ficha y entregar el uniforme."
-            placeholder="Buscar agente, operativo o aspirante..."
+            placeholder="Buscar agente, administrativo o aspirante..."
             variant="outlined"
             @update:search="buscarPersonal"
           />
@@ -445,7 +486,7 @@
             :loading="loadingPersonal"
             label="Usuario final (agente) *"
             no-data-text="No está de alta. Usa Aspirante para crear la ficha y entregar el uniforme."
-            placeholder="Buscar agente, operativo o aspirante..."
+            placeholder="Buscar agente, administrativo o aspirante..."
             variant="outlined"
             @update:search="buscarPersonal"
           />
@@ -629,7 +670,7 @@
             :loading="loadingPersonal"
             label="Usuario final (agente) *"
             no-data-text="No está de alta. Usa Aspirante para crear la ficha y entregar el uniforme."
-            placeholder="Buscar agente, operativo o aspirante..."
+            placeholder="Buscar agente, administrativo o aspirante..."
             variant="outlined"
             @update:search="buscarPersonal"
           />
@@ -898,7 +939,7 @@
 </template>
 
 <script setup>
-  import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+  import { computed, onUnmounted, reactive, ref, watch } from 'vue'
   import { useRoute } from 'vue-router'
   import { format } from 'date-fns'
   import { es } from 'date-fns/locale'
@@ -918,6 +959,15 @@
   const loadingAdmin = ref(false)
   const loadingProductos = ref(false)
   const items = ref([])
+  const pagina = ref(1)
+  const porPagina = ref(20)
+  const totalEntregas = ref(0)
+  const pestana = ref('entregas')
+  const devoluciones = ref([])
+  const paginaDev = ref(1)
+  const porPaginaDev = ref(20)
+  const totalDevoluciones = ref(0)
+  const loadingDevoluciones = ref(false)
   const dialogKit = ref(false)
   const dialogAspirante = ref(false)
   const guardandoAspirante = ref(false)
@@ -1015,6 +1065,14 @@
     { title: 'Monto', key: 'monto_total' },
     { title: 'Estado', key: 'estado', sortable: false },
     { title: '', key: 'acciones', sortable: false, width: '320px' },
+  ]
+
+  const headersDevolucion = [
+    { title: 'Fecha', key: 'fecha' },
+    { title: 'Persona', key: 'persona', sortable: false },
+    { title: 'Prendas', key: 'prendas', sortable: false },
+    { title: 'Observaciones', key: 'observaciones', sortable: false },
+    { title: '', key: 'acciones', sortable: false, width: '140px' },
   ]
 
   const montoTotal = computed(() =>
@@ -1196,16 +1254,63 @@
     }
   }
 
+  function resumenPrendas (registro) {
+    return (registro.prendas || []).map(prenda => {
+      const nombre = prenda.nombre || prenda.clave
+      const talla = prenda.talla ? ` ${prenda.talla}` : ''
+      return prenda.devuelve ? `${nombre}${talla}` : `No devuelve ${nombre}`
+    }).join(', ')
+  }
+
+  function onOpcionesEntregas ({ page, itemsPerPage }) {
+    pagina.value = page
+    porPagina.value = itemsPerPage
+    cargar()
+  }
+
+  function onOpcionesDevoluciones ({ page, itemsPerPage }) {
+    paginaDev.value = page
+    porPaginaDev.value = itemsPerPage
+    cargarDevoluciones()
+  }
+
+  function buscarLista () {
+    if (pestana.value === 'devoluciones') {
+      if (paginaDev.value === 1) cargarDevoluciones()
+      else paginaDev.value = 1
+      return
+    }
+    if (pagina.value === 1) cargar()
+    else pagina.value = 1
+  }
+
   async function cargar () {
     loading.value = true
     try {
-      const params = { per_page: 50 }
+      const params = { per_page: porPagina.value, page: pagina.value }
       const term = buscarEntrega.value.trim()
       if (term) params.buscar = term
       const res = await bodegaService.getEntregas(params)
-      items.value = res.data?.data || res.data || []
+      const paginaDatos = res.data || {}
+      items.value = paginaDatos.data || []
+      totalEntregas.value = paginaDatos.total || items.value.length
     } finally {
       loading.value = false
+    }
+  }
+
+  async function cargarDevoluciones () {
+    loadingDevoluciones.value = true
+    try {
+      const params = { per_page: porPaginaDev.value, page: paginaDev.value }
+      const term = buscarEntrega.value.trim()
+      if (term) params.buscar = term
+      const res = await bodegaService.getDevolucionesUniforme(params)
+      const paginaDatos = res.data || {}
+      devoluciones.value = paginaDatos.data || []
+      totalDevoluciones.value = paginaDatos.total || devoluciones.value.length
+    } finally {
+      loadingDevoluciones.value = false
     }
   }
 
@@ -1224,7 +1329,6 @@
           directorio: 1,
           incluye_pre_alta: 1,
         }
-        if (form.tipo !== 'simple') params.es_administrativo = 0
         if (term) params.buscar = term
         const res = await personalService.getAll(params)
         personalOpts.value = mapPersonal(res?.data || [])
@@ -1571,7 +1675,6 @@
           sort_order: 'asc',
           directorio: 1,
           incluye_pre_alta: 1,
-          ...(tipo === 'simple' ? {} : { es_administrativo: 0 }),
         }),
         personalService.getAll({
           per_page: 200,
@@ -1851,6 +1954,9 @@
         })),
       })
       dialogDevolucionLibre.value = false
+      pestana.value = 'devoluciones'
+      if (paginaDev.value === 1) await cargarDevoluciones()
+      else paginaDev.value = 1
       snackbar.color = 'success'
       snackbar.text = 'Devolución registrada. Se abre la boleta.'
       snackbar.show = true
@@ -1865,7 +1971,6 @@
     }
   }
 
-  onMounted(cargar)
   onUnmounted(revocarPreview)
 </script>
 

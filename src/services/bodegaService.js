@@ -60,6 +60,11 @@ export const bodegaService = {
     return response.data
   },
 
+  async getDevolucionesUniforme (params = {}) {
+    const response = await api.get('/bodega/devoluciones-uniforme', { params })
+    return response.data
+  },
+
   async registrarDevolucionUniforme (payload) {
     const response = await api.post('/bodega/devoluciones-uniforme', payload)
     return response.data
